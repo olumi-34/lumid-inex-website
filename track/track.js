@@ -1,262 +1,450 @@
-// ── LUMID TRACK — track.js ──────────────────────────────────
-const SUPABASE_URL      = 'https://njtzfttguugurrkyhshp.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5qdHpmdHRndXVndXJya3loc2hwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQwMzY4NDgsImV4cCI6MjA5OTYxMjg0OH0.VtfXX0He3p577M_5fdvKJzgLwUfcNnGtAguf3Z32xWU';
-const supabaseClient    = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-// ── NAV ──────────────────────────────────────────────────────
-window.addEventListener('scroll', () => {
-  const scrollY  = window.scrollY;
-  const docH     = document.documentElement.scrollHeight - window.innerHeight;
-  const bar      = document.getElementById('scroll-progress');
-  const nav      = document.getElementById('nav');
-  if (bar) bar.style.width = (docH > 0 ? (scrollY / docH) * 100 : 0) + '%';
-  if (nav) nav.classList.toggle('scrolled', scrollY > 80);
-}, { passive: true });
+// LUMID INEX — CLIENT PROJECT TRACKING
+// Requires supabase-config.js to load before this file.
+// Expected global client: supabaseClient
 
-function toggleMenu() {
-  const menu     = document.getElementById('mobileMenu');
-  const btn      = document.getElementById('hamburger');
-  const backdrop = document.getElementById('navBackdrop');
-  const isOpen   = menu.classList.toggle('open');
-  btn.classList.toggle('open', isOpen);
-  btn.setAttribute('aria-expanded', isOpen);
-  if (backdrop) backdrop.classList.toggle('open', isOpen);
-  document.body.style.overflow = isOpen ? 'hidden' : '';
-}
+(function () {
+  'use strict';
 
-// ── PROJECT LOOKUP ────────────────────────────────────────────
-async function lookupProject() {
-  const input   = document.getElementById('trackIdInput');
-  const btn     = document.getElementById('trackBtn');
-  const errorEl = document.getElementById('trackError');
-  const results = document.getElementById('trackResults');
+  const $ = (id) => document.getElementById(id);
 
-  const projectId = input.value.trim().toUpperCase();
-  if (!projectId) { showError('Please enter your Project ID.'); return; }
+  function showMessage(message, isError = true) {
+    const el = $('trackMsg');
+    if (!el) return;
 
-  btn.disabled        = true;
-  btn.textContent     = 'Searching…';
-  errorEl.style.display = 'none';
-  results.classList.remove('visible');
-
-  const { data, error } = await supabaseClient
-    .from('projects')
-    .select('*')
-    .eq('project_id', projectId)
-    .eq('is_visible', true)
-    .single();
-
-  btn.disabled    = true;
-  btn.textContent = 'Track Project';
-
-  if (error || !data) {
-    showError(
-      'We couldn\'t find a project with that ID. ' +
-      'Double-check it and try again, or message us on WhatsApp for help.'
-    );
-    return;
+    el.textContent = message;
+    el.style.display = message ? 'block' : 'none';
+    el.classList.toggle('error', isError);
+    el.classList.toggle('success', !isError);
   }
 
-  renderProject(data);
-}
+  function formatDate(value) {
+    if (!value) return '—';
 
-function showError(msg) {
-  const el = document.getElementById('trackError');
-  el.textContent    = msg;
-  el.style.display  = 'block';
-}
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '—';
 
-// ── RENDER PROJECT ────────────────────────────────────────────
-function renderProject(p) {
-  // header
-  document.getElementById('resultProjectId').textContent   = p.project_id;
-  document.getElementById('resultProjectName').textContent = p.client_name + ' — ' + (p.project_type || 'Project');
-  document.getElementById('resultType').textContent        = p.project_type || '—';
-  document.getElementById('resultLocation').textContent    = p.location     || '—';
-  document.getElementById('resultStart').textContent       = p.start_date   ? formatDate(p.start_date)    : '—';
-  document.getElementById('resultEnd').textContent         = p.estimated_end? formatDate(p.estimated_end) : '—';
+    return date.toLocaleDateString('en-NG', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    });
+  }
 
-  // whatsapp
-  const waText = encodeURIComponent(
-    `Hi Lumid! I'm checking in on my project: ${p.project_id} — ${p.client_name}\n\nCould you give me an update? Thank you!`
-  );
-  document.getElementById('resultWaBtn').href = `https://wa.me/2349038807214?text=${waText}`;
+  function formatDateTime(value) {
+    if (!value) return '';
 
-  // progress
-  const pct = p.completion_pct || 0;
-  document.getElementById('resultPct').textContent   = pct + '%';
-  document.getElementById('resultStage').textContent = p.current_stage || 'Not yet started';
-  document.getElementById('resultNotes').textContent = p.notes || 'No notes from the team yet.';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
 
-  const updated = p.updated_at || p.created_at;
-  document.getElementById('resultUpdated').textContent = updated
-    ? 'Last updated: ' + new Date(updated).toLocaleString('en-NG', { dateStyle:'medium', timeStyle:'short' })
-    : '';
+    return date.toLocaleString('en-NG', {
+      dateStyle: 'medium',
+      timeStyle: 'short'
+    });
+  }
 
-  // not started
-  document.getElementById('notStartedNotice').style.display = pct === 0 ? 'block' : 'none';
+  function safeUrl(value) {
+    if (typeof value !== 'string') return '';
 
-  // animate bar
-  setTimeout(() => {
-    document.getElementById('progressFill').style.width = pct + '%';
-  }, 300);
+    try {
+      const url = new URL(value, window.location.href);
 
-  // milestones
-  const milestones = Array.isArray(p.milestones) ? p.milestones : [];
-  const mlEl = document.getElementById('milestoneList');
-  mlEl.innerHTML = milestones.length === 0
-    ? '<p class="milestone-empty">Milestones will appear here as your project progresses.</p>'
-    : milestones.map(m => `
-        <div class="milestone-item">
-          <div class="milestone-dot ${m.status}"></div>
-          <div class="milestone-body">
-            <div class="milestone-name ${m.status === 'pending' ? 'pending' : ''}">${m.name}</div>
-            ${m.date ? `<div class="milestone-date">
-              ${m.status === 'done' ? '✓ Completed' : m.status === 'active' ? '🔨 In progress' : '⏳ Upcoming'}
-              — ${formatDate(m.date)}
-            </div>` : ''}
-          </div>
-        </div>`).join('');
+      return ['http:', 'https:'].includes(url.protocol)
+        ? url.href
+        : '';
+    } catch {
+      return '';
+    }
+  }
 
-  // ── FIX: handle both legacy string arrays and new {url, uploaded_at} objects ──
-  const rawPhotos = Array.isArray(p.photos) ? p.photos : [];
-  const rawVideos = Array.isArray(p.videos) ? p.videos : [];
+  function normalizeMedia(items) {
+    if (!Array.isArray(items)) return [];
 
-  const photos = rawPhotos.map(item =>
-    typeof item === 'string' ? { url: item, uploaded_at: null } : item
-  );
-  const videos = rawVideos.map(item =>
-    typeof item === 'string' ? { url: item, uploaded_at: null } : item
-  );
+    return items.map((item) => {
+      if (typeof item === 'string') {
+        return {
+          url: item,
+          uploaded_at: null
+        };
+      }
 
-  // photos grid
-  const pgEl = document.getElementById('photosGrid');
-  if (photos.length === 0 && videos.length === 0) {
-    pgEl.innerHTML = '<p class="photos-empty">No progress photos yet. Our team will upload photos as work progresses.</p>';
-  } else {
-    // group by date for timeline view
-    const allMedia = [
-      ...photos.map(p => ({ ...p, mediaType: 'image' })),
-      ...videos.map(v => ({ ...v, mediaType: 'video' }))
+      if (item && typeof item === 'object') {
+        return {
+          url: item.url || item.publicUrl || item.public_url || '',
+          uploaded_at: item.uploaded_at || item.created_at || null
+        };
+      }
+
+      return null;
+    }).filter((item) => item && safeUrl(item.url));
+  }
+
+  function setText(id, value) {
+    const el = $(id);
+
+    if (el) {
+      el.textContent =
+        value == null || value === ''
+          ? '—'
+          : String(value);
+    }
+  }
+
+  // RENDER PROJECT MILESTONES
+  function renderMilestones(project) {
+    const card = $('trackMilestonesCard');
+    const list = $('trackMilestonesList');
+
+    if (!card || !list) return;
+
+    const milestones = Array.isArray(project.milestones)
+      ? project.milestones
+      : [];
+
+    list.replaceChildren();
+
+    if (!milestones.length) {
+      card.style.display = 'none';
+      return;
+    }
+
+    card.style.display = 'block';
+
+    milestones.forEach((milestone) => {
+      const item = document.createElement('div');
+      item.className = 'track-milestone-item';
+
+      const status = String(
+        milestone.status || 'pending'
+      ).toLowerCase();
+
+      const dot = document.createElement('span');
+
+      dot.className =
+        `track-milestone-dot ${
+          ['done', 'active', 'pending'].includes(status)
+            ? status
+            : 'pending'
+        }`;
+
+      const body = document.createElement('div');
+      body.className = 'track-milestone-body';
+
+      const name = document.createElement('strong');
+      name.textContent =
+        milestone.name || 'Project milestone';
+
+      const detail = document.createElement('p');
+
+      const statusText =
+        status === 'done'
+          ? 'Completed'
+          : status === 'active'
+            ? 'In progress'
+            : 'Upcoming';
+
+      detail.textContent = milestone.date
+        ? `${statusText} · ${formatDate(milestone.date)}`
+        : statusText;
+
+      body.append(name, detail);
+      item.append(dot, body);
+
+      list.appendChild(item);
+    });
+  }
+
+  // RENDER PROJECT PHOTOS AND VIDEOS
+  function renderMedia(project) {
+    const card = $('trackPhotosCard');
+    const grid = $('trackPhotosGrid');
+
+    if (!card || !grid) return;
+
+    const photos = normalizeMedia(project.photos);
+    const videos = normalizeMedia(project.videos);
+
+    const media = [
+      ...photos.map((item) => ({
+        ...item,
+        type: 'image'
+      })),
+
+      ...videos.map((item) => ({
+        ...item,
+        type: 'video'
+      }))
     ].sort((a, b) => {
-      if (!a.uploaded_at) return 1;
-      if (!b.uploaded_at) return -1;
-      return new Date(b.uploaded_at) - new Date(a.uploaded_at);
+      const aTime = a.uploaded_at
+        ? new Date(a.uploaded_at).getTime()
+        : 0;
+
+      const bTime = b.uploaded_at
+        ? new Date(b.uploaded_at).getTime()
+        : 0;
+
+      return bTime - aTime;
     });
 
-    // group by day
-    const groups = {};
-    allMedia.forEach(item => {
-      const day = item.uploaded_at
-        ? new Date(item.uploaded_at).toLocaleDateString('en-NG', { weekday:'long', day:'numeric', month:'long', year:'numeric' })
-        : 'Earlier updates';
-      if (!groups[day]) groups[day] = [];
-      groups[day].push(item);
+    grid.replaceChildren();
+
+    if (!media.length) {
+      card.style.display = 'none';
+      return;
+    }
+
+    card.style.display = 'block';
+
+    media.forEach((item) => {
+      const wrapper = document.createElement('figure');
+      wrapper.className = 'track-media-item';
+
+      if (item.type === 'image') {
+        const link = document.createElement('a');
+
+        link.href = item.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+
+        link.setAttribute(
+          'aria-label',
+          'Open project progress photo'
+        );
+
+        const img = document.createElement('img');
+
+        img.src = item.url;
+        img.alt = 'Project progress photo';
+        img.loading = 'lazy';
+
+        img.addEventListener('error', () => {
+          wrapper.classList.add('media-load-error');
+          img.alt = 'Photo could not be loaded';
+        });
+
+        link.appendChild(img);
+        wrapper.appendChild(link);
+
+      } else {
+        const video = document.createElement('video');
+
+        video.src = item.url;
+        video.controls = true;
+        video.preload = 'metadata';
+        video.playsInline = true;
+
+        video.addEventListener('error', () => {
+          wrapper.classList.add('media-load-error');
+        });
+
+        wrapper.appendChild(video);
+      }
+
+      if (item.uploaded_at) {
+        const caption = document.createElement('figcaption');
+
+        caption.textContent = formatDateTime(
+          item.uploaded_at
+        );
+
+        wrapper.appendChild(caption);
+      }
+
+      grid.appendChild(wrapper);
     });
-
-    pgEl.innerHTML = Object.entries(groups).map(([day, items]) => `
-      <div style="grid-column:1/-1">
-        <div style="font-size:0.7rem;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;
-                    color:var(--dim-grey);padding:0.6rem 0;border-bottom:1px solid var(--warm-grey);
-                    margin-bottom:0.8rem">${day}</div>
-      </div>
-      ${items.map(item => item.mediaType === 'image'
-        ? `<div class="photo-item" onclick="openPhotoLb('${escUrl(item.url)}')">
-             <img src="${item.url}" alt="Project progress photo" loading="lazy"/>
-           </div>`
-        : `<div class="photo-item video-item" onclick="openVideoLb('${escUrl(item.url)}')">
-             <div style="width:100%;height:100%;background:#111;display:flex;flex-direction:column;
-                         align-items:center;justify-content:center;gap:6px;color:white">
-               <span style="font-size:2rem">▶️</span>
-               <span style="font-size:0.68rem;letter-spacing:0.06em;text-transform:uppercase;opacity:0.6">Video</span>
-             </div>
-           </div>`
-      ).join('')}
-    `).join('');
   }
 
-  document.getElementById('trackResults').classList.add('visible');
-  document.getElementById('trackResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
+  // DISPLAY PROJECT INFORMATION
+  function renderProject(project) {
+    setText('trackProjectId', project.project_id);
+    setText('trackClientName', project.client_name);
 
-// ── SAFE URL for onclick attributes ──────────────────────────
-function escUrl(url) {
-  return url.replace(/'/g, '%27').replace(/"/g, '%22');
-}
+    const meta = [
+      project.project_type,
 
-// ── PHOTO LIGHTBOX ────────────────────────────────────────────
-function openPhotoLb(src) {
-  document.getElementById('lbPhotoImg').src = src;
-  document.getElementById('photoLightbox').classList.add('open');
-  document.body.style.overflow = 'hidden';
-}
+      project.location,
 
-// ── VIDEO LIGHTBOX ────────────────────────────────────────────
-function openVideoLb(src) {
-  let lb = document.getElementById('videoLightbox');
-  if (!lb) {
-    lb = document.createElement('div');
-    lb.id = 'videoLightbox';
-    lb.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(14,14,14,0.96);z-index:400;align-items:center;justify-content:center';
-    lb.innerHTML = `
-      <div style="max-width:860px;width:90vw;position:relative">
-        <button onclick="closeVideoLb()"
-          style="position:absolute;top:-2.8rem;right:0;color:rgba(255,255,255,0.6);font-size:0.8rem;
-                 letter-spacing:0.1em;background:none;border:none;cursor:pointer">✕ Close</button>
-        <video id="lbVideo" controls style="width:100%;border-radius:4px;max-height:80vh">
-          Your browser does not support video.
-        </video>
-      </div>`;
-    lb.onclick = e => { if (e.target === lb) closeVideoLb(); };
-    document.body.appendChild(lb);
+      project.start_date
+        ? `Started ${formatDate(project.start_date)}`
+        : '',
+
+      project.estimated_end
+        ? `Estimated completion ${formatDate(project.estimated_end)}`
+        : ''
+
+    ].filter(Boolean);
+
+    const metaEl = $('trackProjectMeta');
+
+    if (metaEl) {
+      metaEl.textContent = meta.join(' · ');
+    }
+
+    const rawPct = Number(project.completion_pct);
+
+    const pct = Number.isFinite(rawPct)
+      ? Math.min(100, Math.max(0, rawPct))
+      : 0;
+
+    setText('trackProgressPct', `${pct}%`);
+
+    const fill = $('trackProgressFill');
+
+    if (fill) {
+      fill.style.width = '0%';
+
+      requestAnimationFrame(() => {
+        fill.style.width = `${pct}%`;
+      });
+    }
+
+    const stage = $('trackCurrentStage');
+
+    if (stage) {
+      stage.textContent =
+        project.current_stage || 'Project not yet started';
+
+      stage.style.display =
+        project.current_stage ? 'block' : 'none';
+    }
+
+    const notes = $('trackNotes');
+
+    if (notes) {
+      notes.textContent = project.notes || '';
+
+      notes.style.display =
+        project.notes ? 'block' : 'none';
+    }
+
+    renderMilestones(project);
+    renderMedia(project);
+
+    const result = $('trackResult');
+
+    if (result) {
+      result.style.display = 'block';
+      result.classList.add('visible');
+    }
+
+    showMessage(
+      'Project details loaded successfully.',
+      false
+    );
   }
-  document.getElementById('lbVideo').src = src;
-  lb.style.display = 'flex';
-  document.body.style.overflow = 'hidden';
-}
 
-function closeVideoLb() {
-  const lb = document.getElementById('videoLightbox');
-  if (!lb) return;
-  lb.style.display = 'none';
-  const v = document.getElementById('lbVideo');
-  if (v) { v.pause(); v.src = ''; }
-  document.body.style.overflow = '';
-}
+  // LOOK UP PROJECT FROM SUPABASE
+  async function lookupProject(event) {
+    if (event) {
+      event.preventDefault();
+    }
 
-function closePhotoLb() {
-  document.getElementById('photoLightbox').classList.remove('open');
-  document.body.style.overflow = '';
-}
-function closeLb(e) {
-  if (e.target === document.getElementById('photoLightbox')) closePhotoLb();
-}
+    const input = $('trackIdInput');
+    const button = $('trackLookupBtn');
+    const result = $('trackResult');
 
-// ── UTILS ─────────────────────────────────────────────────────
-function formatDate(d) {
-  if (!d) return '—';
-  return new Date(d).toLocaleDateString('en-NG', { day:'numeric', month:'short', year:'numeric' });
-}
+    const projectId = input
+      ? input.value.trim().toUpperCase()
+      : '';
 
-// ── ENTER KEY ─────────────────────────────────────────────────
-document.getElementById('trackIdInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter') lookupProject();
-});
+    if (!projectId) {
+      showMessage('Please enter your Project ID.');
+      return;
+    }
 
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closePhotoLb(); closeVideoLb(); }
-});
+    if (
+      typeof supabaseClient === 'undefined' ||
+      !supabaseClient
+    ) {
+      console.error(
+        'Supabase client is not available. Check supabase-config.js load order and configuration.'
+      );
 
-// ── AUTO-LOOKUP FROM URL PARAM ────────────────────────────────
-const urlParams = new URLSearchParams(window.location.search);
-const autoId    = urlParams.get('id');
-if (autoId) {
-  document.getElementById('trackIdInput').value = autoId;
-  lookupProject();
-}
+      showMessage(
+        'The tracking service is temporarily unavailable. Please try again later.'
+      );
 
-// ── SCROLL REVEAL ─────────────────────────────────────────────
-const io = new IntersectionObserver(entries => {
-  entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('visible'); io.unobserve(e.target); }});
-}, { threshold: 0.1 });
-document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+      return;
+    }
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Searching…';
+    }
+
+    showMessage('');
+
+    if (result) {
+      result.classList.remove('visible');
+      result.style.display = 'none';
+    }
+
+    try {
+      const { data, error } = await supabaseClient
+        .from('projects')
+        .select(
+          'project_id, client_name, project_type, location, start_date, estimated_end, completion_pct, current_stage, notes, milestones, photos, videos, updated_at, created_at, is_visible'
+        )
+        .eq('project_id', projectId)
+        .eq('is_visible', true)
+        .maybeSingle();
+
+      if (error) {
+        console.error(
+          'Supabase project lookup failed:',
+          error
+        );
+
+        showMessage(
+          'We could not retrieve this project right now. Please try again or contact Lumid INEX on WhatsApp.'
+        );
+
+        return;
+      }
+
+      if (!data) {
+        showMessage(
+          'We couldn’t find a visible project with that ID. Please check the ID and try again, or contact us on WhatsApp.'
+        );
+
+        return;
+      }
+
+      renderProject(data);
+
+    } catch (error) {
+      console.error(
+        'Unexpected tracking error:',
+        error
+      );
+
+      showMessage(
+        'Something went wrong while loading your project. Please try again.'
+      );
+
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Track Project';
+      }
+    }
+  }
+
+  // MAKE FUNCTION AVAILABLE TO HTML ONSUBMIT
+  window.lookupProject = lookupProject;
+
+  // AUTOMATIC LOOKUP WHEN URL CONTAINS ?id=PROJECT_ID
+  document.addEventListener('DOMContentLoaded', () => {
+    const params = new URLSearchParams(
+      window.location.search
+    );
+
+    const projectId = params.get('id');
+
+    if (projectId && $('trackIdInput')) {
+      $('trackIdInput').value = projectId;
+      lookupProject();
+    }
+  });
+
+})();

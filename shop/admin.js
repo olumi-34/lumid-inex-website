@@ -317,6 +317,15 @@ function generateProjectId() {
   return `LMD-${year}-${rand}`;
 }
 
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 // ── PROJECT MEDIA UPLOAD ─────────────────────────────────────
 // MAX: 30 images + 10 videos per project
 const MAX_PHOTOS = 30;
@@ -326,11 +335,9 @@ async function handleProjectPhotoUpload(input) {
   const files = Array.from(input.files || []);
   if (!files.length) return;
 
-  // ── FIX: separate images from videos ──────────────────────
   const imageFiles = files.filter(f => f.type.startsWith('image/'));
   const videoFiles = files.filter(f => f.type.startsWith('video/'));
 
-  // enforce limits
   const remainingPhotos = MAX_PHOTOS - projectPhotosUrls.length;
   const remainingVideos = MAX_VIDEOS - projectVideoUrls.length;
 
@@ -347,55 +354,55 @@ async function handleProjectPhotoUpload(input) {
 
   const statusEl = document.getElementById('proj-photo-status');
   statusEl.style.display = 'block';
-  statusEl.style.color   = 'var(--dim-grey)';
   statusEl.textContent   = `Uploading ${files.length} file(s)…`;
-  uploadInProgress = true;
+  uploadInProgress       = true;
 
   let successCount = 0;
   let lastError    = null;
-  // timestamp for this batch so photos are groupable chronologically
-  const batchTs = new Date().toISOString();
+  const batchTs    = new Date().toISOString();
 
-  for (const file of [...imageFiles, ...videoFiles]) {
-    const isVideo    = file.type.startsWith('video/');
-    const folder     = isVideo ? 'project-videos' : 'project-photos';
-    // embed timestamp in filename for chronological sorting
-    const safeTs     = batchTs.replace(/[:.]/g, '-');
-    const fileName   = `projects/${folder}/${safeTs}-${file.name.replace(/\s+/g, '-')}`;
+  try {
+    for (const file of [...imageFiles, ...videoFiles]) {
+      const isVideo  = file.type.startsWith('video/');
+      const folder   = isVideo ? 'project-videos' : 'project-photos';
+      const safeTs   = batchTs.replace(/[:.]/g, '-');
+      const safeName = file.name.replace(/\s+/g, '-');
+      const fileName = `projects/${folder}/${safeTs}-${safeName}`;
 
-    const { error } = await supabaseClient.storage
-      .from('product-images')
-      .upload(fileName, file, { cacheControl: '3600', upsert: false });
+      const { error } = await supabaseClient.storage
+        .from('product-images')
+        .upload(fileName, file, { cacheControl: '3600', upsert: false });
 
-    if (error) { lastError = error; continue; }
+      if (error) {
+        lastError = error;
+        continue;
+      }
 
-    const { data: urlData } = supabaseClient.storage
-      .from('product-images')
-      .getPublicUrl(fileName);
+      const { data: urlData } = supabaseClient.storage
+        .from('product-images')
+        .getPublicUrl(fileName);
 
-    const publicUrl = urlData.publicUrl;
-
-    if (isVideo) {
-      projectVideoUrls.push({ url: publicUrl, uploaded_at: batchTs });
-    } else {
-      projectPhotosUrls.push({ url: publicUrl, uploaded_at: batchTs });
+      const mediaItem = { url: urlData.publicUrl, uploaded_at: batchTs };
+      if (isVideo) {
+        projectVideoUrls.push(mediaItem);
+      } else {
+        projectPhotosUrls.push(mediaItem);
+      }
+      successCount++;
     }
-    successCount++;
+  } finally {
+    uploadInProgress = false;
+    input.value      = '';
+    renderProjectMediaPreview();
   }
 
-  uploadInProgress = false;
-  renderProjectMediaPreview();
-  input.value = '';
-
   if (lastError) {
-    statusEl.style.color = '#b22222';
     statusEl.textContent = successCount
       ? `Uploaded ${successCount}/${files.length}. Error on rest: ${lastError.message}`
       : `Upload failed: ${lastError.message}`;
     return;
   }
 
-  statusEl.style.color = '#c8973c';
   statusEl.textContent = `✓ Uploaded ${successCount} file(s). Photos: ${projectPhotosUrls.length}/${MAX_PHOTOS} · Videos: ${projectVideoUrls.length}/${MAX_VIDEOS}`;
   setTimeout(() => { statusEl.style.display = 'none'; }, 4000);
 }
@@ -406,39 +413,35 @@ function renderProjectMediaPreview() {
 
   const photoHtml = projectPhotosUrls.map((item, i) => {
     const url = typeof item === 'string' ? item : item.url;
-    const ts  = item.uploaded_at ? new Date(item.uploaded_at).toLocaleString('en-NG', { dateStyle:'short', timeStyle:'short' }) : '';
+    const ts  = item.uploaded_at
+      ? new Date(item.uploaded_at).toLocaleString('en-NG', { dateStyle: 'short', timeStyle: 'short' })
+      : '';
     return `
-      <div style="position:relative;display:inline-block;text-align:center">
-        <img src="${url}" style="width:72px;height:72px;object-fit:cover;border-radius:4px;border:1px solid var(--warm-grey);display:block"/>
-        ${ts ? `<div style="font-size:9px;color:var(--dim-grey);margin-top:2px;max-width:72px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${ts}</div>` : ''}
-        <button type="button" onclick="removeProjectPhoto(${i})"
-          style="position:absolute;top:-4px;right:-4px;background:#ff4d4d;color:white;border:none;
-                 border-radius:50%;width:16px;height:16px;font-size:10px;cursor:pointer;
-                 display:flex;align-items:center;justify-content:center">×</button>
+      <div class="proj-media-item">
+        <img src="${escapeHtml(url)}" alt="Project photo"/>
+        ${ts ? `<div class="proj-media-ts">${escapeHtml(ts)}</div>` : ''}
+        <button type="button" class="proj-media-remove" onclick="removeProjectPhoto(${i})">×</button>
       </div>`;
   }).join('');
 
   const videoHtml = projectVideoUrls.map((item, i) => {
-    const url = typeof item === 'string' ? item : item.url;
-    const ts  = item.uploaded_at ? new Date(item.uploaded_at).toLocaleString('en-NG', { dateStyle:'short', timeStyle:'short' }) : '';
+    const ts = item.uploaded_at
+      ? new Date(item.uploaded_at).toLocaleString('en-NG', { dateStyle: 'short', timeStyle: 'short' })
+      : '';
     return `
-      <div style="position:relative;display:inline-block;text-align:center">
-        <div style="width:72px;height:72px;background:#1a1a1a;border-radius:4px;border:1px solid var(--warm-grey);
-                    display:flex;align-items:center;justify-content:center;font-size:1.4rem">🎬</div>
-        ${ts ? `<div style="font-size:9px;color:var(--dim-grey);margin-top:2px;max-width:72px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${ts}</div>` : ''}
-        <button type="button" onclick="removeProjectVideo(${i})"
-          style="position:absolute;top:-4px;right:-4px;background:#ff4d4d;color:white;border:none;
-                 border-radius:50%;width:16px;height:16px;font-size:10px;cursor:pointer;
-                 display:flex;align-items:center;justify-content:center">×</button>
+      <div class="proj-media-item">
+        <div class="proj-video-thumb">🎬</div>
+        ${ts ? `<div class="proj-media-ts">${escapeHtml(ts)}</div>` : ''}
+        <button type="button" class="proj-media-remove" onclick="removeProjectVideo(${i})">×</button>
       </div>`;
   }).join('');
 
-  const label = `<div style="font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--dim-grey);margin-bottom:6px">
-    Photos (${projectPhotosUrls.length}/${MAX_PHOTOS}) · Videos (${projectVideoUrls.length}/${MAX_VIDEOS})
-  </div>`;
+  const label = `
+    <div class="proj-media-count">
+      Photos (${projectPhotosUrls.length}/${MAX_PHOTOS}) · Videos (${projectVideoUrls.length}/${MAX_VIDEOS})
+    </div>`;
 
-  previewEl.innerHTML = label
-    + `<div style="display:flex;flex-wrap:wrap;gap:8px">${photoHtml}${videoHtml}</div>`;
+  previewEl.innerHTML = label + `<div class="admin-image-preview">${photoHtml}${videoHtml}</div>`;
 }
 
 function removeProjectPhoto(index) {
@@ -466,85 +469,97 @@ async function handleProjectSubmit(e) {
   let milestones = [];
   const rawMs = document.getElementById('proj-milestones').value.trim();
   if (rawMs) {
-    try { milestones = JSON.parse(rawMs); }
-    catch {
-      msgEl.textContent   = 'Milestones JSON is invalid. Check the format.';
+    try {
+      milestones = JSON.parse(rawMs);
+      if (!Array.isArray(milestones)) {
+        throw new Error('Milestones must be a JSON array');
+      }
+    } catch {
+      msgEl.textContent   = 'Milestones must be a valid JSON array (e.g. [{"name":"Tiling","status":"done"}]).';
       msgEl.className     = 'admin-form-msg error';
       msgEl.style.display = 'block';
       return;
     }
   }
 
-  // ── FIX: read checkbox state BEFORE reset is ever called ──
   const isVisible = document.getElementById('proj-visible').checked;
 
   const payload = {
-    project_id:    document.getElementById('proj-id').value.trim().toUpperCase(),
-    client_name:   document.getElementById('proj-client').value.trim(),
-    project_type:  document.getElementById('proj-type').value,
-    location:      document.getElementById('proj-location').value.trim(),
-    start_date:    document.getElementById('proj-start').value   || null,
-    estimated_end: document.getElementById('proj-end').value     || null,
-    completion_pct:parseInt(document.getElementById('proj-pct').value) || 0,
-    current_stage: document.getElementById('proj-stage').value.trim(),
-    notes:         document.getElementById('proj-notes').value.trim(),
-    // ── FIX: use captured value — not re-read after possible reset ──
-    is_visible:    isVisible,
-    milestones:    milestones,
-    // ── FIX: store as objects with url + uploaded_at so track page
-    //         can show timestamps and the URLs stay clean ──
-    photos:        projectPhotosUrls,
-    videos:        projectVideoUrls,
-    // ── NEW: record when project was last updated by admin ──
-    updated_at:    new Date().toISOString()
+    project_id:     document.getElementById('proj-id').value.trim().toUpperCase(),
+    client_name:    document.getElementById('proj-client').value.trim(),
+    project_type:   document.getElementById('proj-type').value,
+    location:       document.getElementById('proj-location').value.trim(),
+    start_date:     document.getElementById('proj-start').value || null,
+    estimated_end:  document.getElementById('proj-end').value   || null,
+    completion_pct: parseInt(document.getElementById('proj-pct').value, 10) || 0,
+    current_stage:  document.getElementById('proj-stage').value.trim(),
+    notes:          document.getElementById('proj-notes').value.trim(),
+    is_visible:     isVisible,
+    milestones:     milestones,
+    photos:         projectPhotosUrls,
+    videos:         projectVideoUrls,
+    updated_at:     new Date().toISOString()
   };
 
-  const result = editingProjectId
-    ? await supabaseClient.from('projects').update(payload).eq('id', editingProjectId)
-    : await supabaseClient.from('projects').insert(payload);
+  const submitBtn = document.getElementById('proj-submit-btn');
+  const isEditing = Boolean(editingProjectId);
+  submitBtn.disabled    = true;
+  submitBtn.textContent = isEditing ? 'Saving…' : 'Creating…';
 
-  if (result.error) {
-    msgEl.textContent   = 'Error: ' + result.error.message;
-    msgEl.className     = 'admin-form-msg error';
+  try {
+    const result = isEditing
+      ? await supabaseClient.from('projects').update(payload).eq('id', editingProjectId)
+      : await supabaseClient.from('projects').insert(payload);
+
+    if (result.error) {
+      msgEl.textContent   = 'Error: ' + result.error.message;
+      msgEl.className     = 'admin-form-msg error';
+      msgEl.style.display = 'block';
+      return;
+    }
+
+    msgEl.textContent = isEditing
+      ? 'Project updated successfully.'
+      : `Project created. Share ID "${payload.project_id}" with your client on WhatsApp.`;
+    msgEl.className     = 'admin-form-msg success';
     msgEl.style.display = 'block';
-    return;
-  }
 
-  msgEl.textContent   = editingProjectId
-    ? 'Project updated successfully.'
-    : `Project created. Share ID "${payload.project_id}" with your client on WhatsApp.`;
-  msgEl.className     = 'admin-form-msg success';
-  msgEl.style.display = 'block';
-  resetProjectForm();
-  loadProjectsList();
+    resetProjectForm();
+    loadProjectsList();
+  } finally {
+    submitBtn.disabled    = false;
+    submitBtn.textContent = editingProjectId ? 'Save Changes' : 'Create Project';
+  }
 }
 
 function resetProjectForm() {
-  // ── FIX: reset fields manually instead of calling form.reset()
-  //         so the checkbox always stays checked by default ──
-  document.getElementById('proj-client').value    = '';
-  document.getElementById('proj-id').value        = generateProjectId();
-  document.getElementById('proj-type').value      = '';
-  document.getElementById('proj-location').value  = '';
-  document.getElementById('proj-start').value     = '';
-  document.getElementById('proj-end').value       = '';
-  document.getElementById('proj-pct').value       = '0';
-  document.getElementById('proj-stage').value     = '';
-  document.getElementById('proj-notes').value     = '';
-  document.getElementById('proj-milestones').value= '';
-  // ── FIX: always default to checked — never let reset() uncheck it ──
-  document.getElementById('proj-visible').checked = true;
+  document.getElementById('proj-heading').textContent    = 'Create a Project';
+  document.getElementById('proj-client').value           = '';
+  document.getElementById('proj-id').value               = generateProjectId();
+  document.getElementById('proj-type').value             = '';
+  document.getElementById('proj-location').value         = '';
+  document.getElementById('proj-start').value            = '';
+  document.getElementById('proj-end').value              = '';
+  document.getElementById('proj-pct').value              = '0';
+  document.getElementById('proj-stage').value            = '';
+  document.getElementById('proj-notes').value            = '';
+  document.getElementById('proj-milestones').value       = '';
+  document.getElementById('proj-visible').checked        = true;
 
   editingProjectId  = null;
   projectPhotosUrls = [];
   projectVideoUrls  = [];
   uploadInProgress  = false;
+
   document.getElementById('proj-photo-preview').innerHTML  = '';
   document.getElementById('proj-submit-btn').textContent   = 'Create Project';
   document.getElementById('proj-cancel-btn').style.display = 'none';
 }
 
-function cancelProjectEdit() { resetProjectForm(); }
+function cancelProjectEdit() {
+  document.getElementById('proj-msg').style.display = 'none';
+  resetProjectForm();
+}
 
 // ── PROJECT LIST ─────────────────────────────────────────────
 async function loadProjectsList() {
@@ -554,57 +569,63 @@ async function loadProjectsList() {
     .from('projects').select('*').order('created_at', { ascending: false });
 
   if (error) {
-    tbody.innerHTML = `<tr><td colspan="6" class="admin-empty">Error: ${error.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="admin-empty">Error: ${escapeHtml(error.message)}</td></tr>`;
     return;
   }
-  if (!data.length) {
+  if (!data || !data.length) {
     tbody.innerHTML = `<tr><td colspan="6" class="admin-empty">No projects yet.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = data.map(p => `
-    <tr>
-      <td><strong>${p.project_id}</strong></td>
-      <td>${p.client_name}</td>
-      <td>${p.project_type || '—'}</td>
-      <td>
-        <div style="display:flex;align-items:center;gap:0.5rem">
-          <div style="flex:1;height:6px;background:var(--warm-grey);border-radius:99px;overflow:hidden">
-            <div style="height:100%;width:${p.completion_pct}%;background:var(--gold);border-radius:99px"></div>
+  tbody.innerHTML = data.map(p => {
+    const pct = Math.min(100, Math.max(0, Number(p.completion_pct) || 0));
+    return `
+      <tr>
+        <td><strong>${escapeHtml(p.project_id)}</strong></td>
+        <td>${escapeHtml(p.client_name)}</td>
+        <td>${escapeHtml(p.project_type || '—')}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:0.5rem">
+            <div style="flex:1;height:6px;background:var(--warm-grey);border-radius:99px;overflow:hidden">
+              <div style="height:100%;width:${pct}%;background:var(--gold);border-radius:99px"></div>
+            </div>
+            <span style="font-size:0.75rem;font-weight:600;color:var(--charcoal)">${pct}%</span>
           </div>
-          <span style="font-size:0.75rem;font-weight:600;color:var(--charcoal)">${p.completion_pct}%</span>
-        </div>
-      </td>
-      <td style="font-size:0.8rem">${p.current_stage || '—'}</td>
-      <td>
-        <div class="admin-row-actions">
-          <button class="admin-link-btn" onclick="editProjectById('${p.id}')">Edit</button>
-          <a class="admin-link-btn" href="/track/index.html?id=${p.project_id}" target="_blank">Preview</a>
-          <button class="admin-link-btn danger" onclick="deleteProject('${p.id}')">Delete</button>
-        </div>
-      </td>
-    </tr>
-  `).join('');
+        </td>
+        <td style="font-size:0.8rem">${escapeHtml(p.current_stage || '—')}</td>
+        <td>
+          <div class="admin-row-actions">
+            <button class="admin-link-btn" onclick="editProjectById('${escapeHtml(p.id)}')">Edit</button>
+            <a class="admin-link-btn" href="/track/index.html?id=${encodeURIComponent(p.project_id)}" target="_blank">Preview</a>
+            <button class="admin-link-btn danger" onclick="deleteProject('${escapeHtml(p.id)}')">Delete</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
 }
 
 async function editProjectById(id) {
   const { data, error } = await supabaseClient
     .from('projects').select('*').eq('id', id).single();
-  if (error || !data) return;
+  if (error || !data) {
+    alert('Could not load project: ' + (error?.message || 'Not found'));
+    return;
+  }
 
   editingProjectId = data.id;
-  document.getElementById('proj-client').value    = data.client_name   || '';
-  document.getElementById('proj-id').value        = data.project_id    || '';
-  document.getElementById('proj-type').value      = data.project_type  || '';
-  document.getElementById('proj-location').value  = data.location      || '';
-  document.getElementById('proj-start').value     = data.start_date    || '';
-  document.getElementById('proj-end').value       = data.estimated_end || '';
-  document.getElementById('proj-pct').value       = data.completion_pct || 0;
-  document.getElementById('proj-stage').value     = data.current_stage || '';
-  document.getElementById('proj-notes').value     = data.notes         || '';
-  // ── FIX: explicit boolean coercion — never let undefined == falsy ──
-  document.getElementById('proj-visible').checked = data.is_visible !== false;
-  document.getElementById('proj-milestones').value = data.milestones
+  document.getElementById('proj-heading').textContent    = 'Edit Project';
+  document.getElementById('proj-client').value           = data.client_name    || '';
+  document.getElementById('proj-id').value               = data.project_id     || '';
+  document.getElementById('proj-type').value             = data.project_type   || '';
+  document.getElementById('proj-location').value         = data.location       || '';
+  document.getElementById('proj-start').value            = data.start_date     || '';
+  document.getElementById('proj-end').value              = data.estimated_end  || '';
+  document.getElementById('proj-pct').value              = data.completion_pct ?? 0;
+  document.getElementById('proj-stage').value            = data.current_stage  || '';
+  document.getElementById('proj-notes').value            = data.notes          || '';
+  document.getElementById('proj-visible').checked        = data.is_visible !== false;
+  document.getElementById('proj-milestones').value       = data.milestones
     ? JSON.stringify(data.milestones, null, 2) : '';
 
   // support both legacy string arrays and new object arrays
@@ -616,6 +637,7 @@ async function editProjectById(id) {
   );
   renderProjectMediaPreview();
 
+  document.getElementById('proj-msg').style.display        = 'none';
   document.getElementById('proj-submit-btn').textContent   = 'Save Changes';
   document.getElementById('proj-cancel-btn').style.display = 'inline-block';
   document.getElementById('panel-projects').scrollIntoView({ behavior: 'smooth' });
@@ -625,5 +647,6 @@ async function deleteProject(id) {
   if (!confirm('Delete this project? The client will no longer be able to track it.')) return;
   const { error } = await supabaseClient.from('projects').delete().eq('id', id);
   if (error) { alert('Error: ' + error.message); return; }
+  if (editingProjectId === id) resetProjectForm();
   loadProjectsList();
 }

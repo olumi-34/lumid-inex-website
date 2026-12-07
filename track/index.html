@@ -10,7 +10,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="../lumid.css"/>
 <link rel="stylesheet" href="track.css"/>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 <div id="scroll-progress"></div>
@@ -46,7 +45,7 @@
 
     <div class="track-lookup-box">
       <label for="trackIdInput">Project ID</label>
-      <form class="track-lookup-row" onsubmit="lookupProject(event)">
+        <form class="track-lookup-row" onsubmit="lookupProject(event)">
         <input type="text" id="trackIdInput" placeholder="LMD-2025-0001" required/>
         <button type="submit" class="track-lookup-btn" id="trackLookupBtn">Track Project</button>
       </form>
@@ -106,7 +105,7 @@
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="../supabase-config.js"></script>
+<script src="../shop/supabase-config.js"></script>
 <script src="track.js"></script>
 </body>
 </html>
