@@ -1,6 +1,6 @@
 // ── LUMID TRACK — track.js ──────────────────────────────────
 const SUPABASE_URL      = 'https://njtzfttguugurrkyhshp.supabase.co';
-const SUPABASE_ANON_KEY = 'PASTE_YOUR_REAL_ANON_KEY_HERE';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5qdHpmdHRndXVndXJya3loc2hwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQwMzY4NDgsImV4cCI6MjA5OTYxMjg0OH0.VtfXX0He3p577M_5fdvKJzgLwUfcNnGtAguf3Z32xWU';
 const supabaseClient    = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // ── NAV ──────────────────────────────────────────────────────
@@ -46,7 +46,7 @@ async function lookupProject() {
     .eq('is_visible', true)
     .single();
 
-  btn.disabled    = false;
+  btn.disabled    = true;
   btn.textContent = 'Track Project';
 
   if (error || !data) {
